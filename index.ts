@@ -6,6 +6,7 @@ import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-a
 const STATUS_KEY = "worktree-tui-status";
 const GIT_TIMEOUT_MS = 2_000;
 const WORKTREE_SEGMENTS = ["runs", "agents", "worktrees"] as const;
+const EXPERIMENT_SEGMENTS = ["runs", "experiments"] as const;
 const UNICODE_SPACES = /[\u00A0\u2000-\u200A\u202F\u205F\u3000]/g;
 
 export interface DetectedWorktree {
@@ -14,10 +15,21 @@ export interface DetectedWorktree {
   source: string;
 }
 
+export interface DetectedExperiment {
+  root: string;
+  product: string;
+  slug: string;
+  source: string;
+}
+
 interface WorktreeStatus extends DetectedWorktree {
   branch: string | null;
   dirtyCount: number | null;
 }
+
+type ActiveContext =
+  | { kind: "worktree"; detected: DetectedWorktree }
+  | { kind: "experiment"; detected: DetectedExperiment };
 
 type ToolCallLike = {
   toolName?: string;
@@ -73,6 +85,24 @@ export function detectWorktreePath(rawPath: string, cwd: string, source = "path"
   return null;
 }
 
+export function detectExperimentPath(rawPath: string, cwd: string, source = "path"): DetectedExperiment | null {
+  const absolute = absolutePath(rawPath, cwd);
+  const parsed = path.parse(absolute);
+  const parts = absolute.slice(parsed.root.length).split(path.sep).filter(Boolean);
+
+  for (let i = 0; i <= parts.length - EXPERIMENT_SEGMENTS.length - 2; i++) {
+    if (parts[i] === EXPERIMENT_SEGMENTS[0] && parts[i + 1] === EXPERIMENT_SEGMENTS[1]) {
+      const product = parts[i + 2];
+      const slug = parts[i + 3];
+      if (!product || !slug) return null;
+      const root = path.join(parsed.root, ...parts.slice(0, i + 4));
+      return { root, product, slug, source };
+    }
+  }
+
+  return null;
+}
+
 export function extractBashPathCandidates(command: string): string[] {
   const candidates: string[] = [];
 
@@ -82,9 +112,9 @@ export function extractBashPathCandidates(command: string): string[] {
     candidates.push(match[1] ?? match[2] ?? match[3] ?? "");
   }
 
-  // Any token that contains the project workflow worktree convention.
-  const worktreePath = /((?:~|\.{1,2}|\/)?[^\s'"`;|&<>]*runs\/agents\/worktrees\/[^\s'"`;|&<>)]*)/g;
-  for (const match of command.matchAll(worktreePath)) {
+  // Any token that contains a project workflow run convention.
+  const runPath = /((?:~|\.{1,2}|\/)?[^\s'"`;|&<>]*(?:runs\/agents\/worktrees|runs\/experiments)\/[^\s'"`;|&<>)]*)/g;
+  for (const match of command.matchAll(runPath)) {
     candidates.push(match[1] ?? "");
   }
 
@@ -179,13 +209,17 @@ async function detectLinkedWorktreeFromExistingPath(
 }
 
 function renderStatus(status: WorktreeStatus): string {
-  const branch = status.branch ? `⎇ ${status.branch}` : "⎇ unknown";
+  const branch = status.branch ? `🌿 ${status.branch}` : "🌿 unknown";
   const dirty = status.dirtyCount === null ? "dirty ?" : status.dirtyCount > 0 ? `dirty +${status.dirtyCount}` : "clean";
-  return `𖠰 ${status.slug} | ${branch} | ${dirty}`;
+  return `🌳 ${status.slug} | ${branch} | ${dirty}`;
 }
 
 function renderChecking(detected: DetectedWorktree): string {
-  return `𖠰 ${detected.slug} | checking…`;
+  return `🌳 ${detected.slug} | checking…`;
+}
+
+function renderExperiment(detected: DetectedExperiment): string {
+  return `🧪 ${detected.product}/${detected.slug} | experiment`;
 }
 
 function setStatus(ctx: ExtensionContext, text: string | undefined): void {
@@ -198,11 +232,11 @@ function setStatus(ctx: ExtensionContext, text: string | undefined): void {
 }
 
 export default function worktreeTuiStatus(pi: ExtensionAPI): void {
-  let active: DetectedWorktree | null = null;
+  let active: ActiveContext | null = null;
   let refreshGeneration = 0;
 
-  const activate = (ctx: ExtensionContext, detected: DetectedWorktree): void => {
-    active = detected;
+  const activateWorktree = (ctx: ExtensionContext, detected: DetectedWorktree): void => {
+    active = { kind: "worktree", detected };
     const generation = ++refreshGeneration;
     setStatus(ctx, renderChecking(detected));
 
@@ -215,11 +249,25 @@ export default function worktreeTuiStatus(pi: ExtensionAPI): void {
     });
   };
 
+  const activateExperiment = (ctx: ExtensionContext, detected: DetectedExperiment): void => {
+    active = { kind: "experiment", detected };
+    refreshGeneration++;
+    setStatus(ctx, renderExperiment(detected));
+  };
+
   const inspectCandidates = (ctx: ExtensionContext, candidates: string[], source: string): void => {
+    for (const candidate of candidates) {
+      const detected = detectExperimentPath(candidate, ctx.cwd, source);
+      if (detected) {
+        activateExperiment(ctx, detected);
+        return;
+      }
+    }
+
     for (const candidate of candidates) {
       const detected = detectWorktreePath(candidate, ctx.cwd, source);
       if (detected) {
-        activate(ctx, detected);
+        activateWorktree(ctx, detected);
         return;
       }
     }
@@ -227,7 +275,7 @@ export default function worktreeTuiStatus(pi: ExtensionAPI): void {
     // Fallback for linked worktrees outside runs/agents/worktrees when the path already exists.
     for (const candidate of candidates) {
       void detectLinkedWorktreeFromExistingPath(pi, candidate, ctx.cwd, source).then((detected) => {
-        if (detected) activate(ctx, detected);
+        if (detected) activateWorktree(ctx, detected);
       });
     }
   };
@@ -237,9 +285,21 @@ export default function worktreeTuiStatus(pi: ExtensionAPI): void {
     refreshGeneration++;
     setStatus(ctx, undefined);
 
+    const cwdExperiment = detectExperimentPath(ctx.cwd, ctx.cwd, "cwd");
+    if (cwdExperiment) {
+      activateExperiment(ctx, cwdExperiment);
+      return;
+    }
+
+    const cwdWorktree = detectWorktreePath(ctx.cwd, ctx.cwd, "cwd");
+    if (cwdWorktree) {
+      activateWorktree(ctx, cwdWorktree);
+      return;
+    }
+
     // If Pi itself starts inside a linked worktree, show that too. If not, remain silent.
     void detectLinkedWorktreeFromExistingPath(pi, ctx.cwd, ctx.cwd, "cwd").then((detected) => {
-      if (detected) activate(ctx, detected);
+      if (detected) activateWorktree(ctx, detected);
     });
   });
 
@@ -255,7 +315,9 @@ export default function worktreeTuiStatus(pi: ExtensionAPI): void {
   });
 
   pi.on("agent_end", (_event, ctx) => {
-    if (active) activate(ctx, active);
+    if (!active) return;
+    if (active.kind === "worktree") activateWorktree(ctx, active.detected);
+    else activateExperiment(ctx, active.detected);
   });
 
   pi.on("session_shutdown", (_event, ctx) => {

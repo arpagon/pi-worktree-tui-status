@@ -1,17 +1,19 @@
 # pi-worktree-tui-status
 
-A **TUI-only** worktree status indicator for [Pi](https://pi.dev/).
+A **TUI-only** worktree and experiment status indicator for [Pi](https://pi.dev/).
 
-It shows which git worktree the agent is touching when the agent edits or runs commands against long paths like:
+It shows which git worktree or disposable experiment the agent is touching when the agent edits or runs commands against long paths like:
 
 ```text
 runs/agents/worktrees/<slug>/...
+runs/experiments/<product-or-app>/<slug>/...
 ```
 
-It **does not** create, switch, remove, prune, checkout, merge, or otherwise manage worktrees.
+It **does not** create, switch, remove, prune, checkout, merge, promote, or otherwise manage worktrees or experiments.
 
 ```text
-𖠰 issue-1234-fix-camera | ⎇ 1234-fix-camera | dirty +3
+🌳 issue-1234-fix-camera | 🌿 1234-fix-camera | dirty +3
+🧪 bistro-beacon/camera-spike | experiment
 ```
 
 ## Why this exists
@@ -23,7 +25,7 @@ git worktree add runs/agents/worktrees/my-task my-branch
 git -C runs/agents/worktrees/my-task status --short
 ```
 
-Statusline extensions that inspect only `ctx.cwd` will still show the original checkout. This extension watches Pi tool calls and user shell commands, detects worktree paths, and updates a small TUI status item.
+Statusline extensions that inspect only `ctx.cwd` will still show the original checkout. This extension watches Pi tool calls and user shell commands, detects worktree or experiment paths, and updates a small TUI status item.
 
 ## Install
 
@@ -61,11 +63,17 @@ It watches path-like arguments from Pi tool calls, including:
 - `ls`
 - any tool with `path`, `cwd`, `file`, `directory`, or `target` string fields
 
-Example:
+Examples:
 
 ```json
 {
   "path": "runs/agents/worktrees/my-task/src/index.ts"
+}
+```
+
+```json
+{
+  "path": "runs/experiments/bistro-beacon/camera-spike/report.md"
 }
 ```
 
@@ -76,6 +84,7 @@ It also watches bash commands and user `!` shell commands for:
 ```bash
 git -C runs/agents/worktrees/my-task status --short
 npm --prefix runs/agents/worktrees/my-task/app test
+python runs/experiments/bistro-beacon/camera-spike/run.py
 ```
 
 ## Display
@@ -83,14 +92,16 @@ npm --prefix runs/agents/worktrees/my-task/app test
 The extension writes one Pi status segment:
 
 ```text
-𖠰 <slug> | ⎇ <branch> | <clean | dirty +N | dirty ?>
+🌳 <slug> | 🌿 <branch> | <clean | dirty +N | dirty ?>
+🧪 <product-or-app>/<slug> | experiment
 ```
 
 Examples:
 
 ```text
-𖠰 issue-workflow-fix | ⎇ 1943-improve-issue-workflow | clean
-𖠰 roi-camera-plan | ⎇ 2110-roi-camera-plan | dirty +4
+🌳 issue-workflow-fix | 🌿 1943-improve-issue-workflow | clean
+🌳 roi-camera-plan | 🌿 2110-roi-camera-plan | dirty +4
+🧪 bistro-beacon/camera-spike | experiment
 ```
 
 ## Non-goals
@@ -104,6 +115,7 @@ This package is intentionally narrow:
 - No shell sandboxing
 - No cleanup or deletion
 - No PR or merge automation
+- No experiment creation, promotion, cleanup, or archival
 
 Use a worktree management extension if you want those behaviors. Use this package only when you want a visual TUI indicator.
 
@@ -118,7 +130,7 @@ git worktree add -b <branch> runs/agents/worktrees/<slug> origin/<branch>
 git -C runs/agents/worktrees/<slug> status --short
 ```
 
-The agent can keep Pi's `cwd` in the original repo and still get a visible indication of which worktree is being touched.
+The agent can keep Pi's `cwd` in the original repo and still get a visible indication of which worktree is being touched. Disposable exploration under `runs/experiments/<product-or-app>/<slug>` is shown as experiment mode.
 
 ## Development
 
@@ -143,7 +155,7 @@ AGENTS.md
 
 ## Security
 
-Pi extensions run with your user permissions. This extension does not execute arbitrary user-provided shell commands. It only runs read-only git commands against detected worktree roots:
+Pi extensions run with your user permissions. This extension does not execute arbitrary user-provided shell commands. Experiment detection only parses paths. For worktrees, it runs read-only git commands against detected worktree roots:
 
 ```bash
 git -C <worktree> branch --show-current

@@ -10,19 +10,27 @@ This project was created because the user's issue workflow creates git worktrees
 runs/agents/worktrees/<slug>
 ```
 
-The user **does not change Pi's cwd** into that worktree. Instead, the agent works autonomously by editing long paths inside the worktree and by running commands like:
+The user's experiment-mode workflow also creates disposable runs under:
+
+```text
+runs/experiments/<product-or-app>/<slug>
+```
+
+The user **does not change Pi's cwd** into those folders. Instead, the agent works autonomously by editing long paths and by running commands like:
 
 ```bash
 git -C runs/agents/worktrees/<slug> status --short
+python runs/experiments/<product-or-app>/<slug>/run.py
 ```
 
-Therefore, normal statusline extensions that inspect only `ctx.cwd` are not enough. This extension detects the active worktree from the **paths used in tool calls and shell commands**, then shows a small TUI status segment.
+Therefore, normal statusline extensions that inspect only `ctx.cwd` are not enough. This extension detects the active worktree or experiment from the **paths used in tool calls and shell commands**, then shows a small TUI status segment.
 
 Expected display:
 
 ```text
-𖠰 <slug> | ⎇ <branch> | clean
-𖠰 <slug> | ⎇ <branch> | dirty +3
+🌳 <slug> | 🌿 <branch> | clean
+🌳 <slug> | 🌿 <branch> | dirty +3
+🧪 <product-or-app>/<slug> | experiment
 ```
 
 ## Hard non-goals
@@ -37,6 +45,7 @@ Do **not** expand this into a worktree manager.
 - Do not write files.
 - Do not mutate git state.
 - Do not add PR/merge automation.
+- Do not create, promote, archive, or clean up experiments.
 
 This is only a visual status indicator.
 
@@ -53,6 +62,7 @@ Primary detection is path-convention based:
 
 ```text
 runs/agents/worktrees/<slug>/...
+runs/experiments/<product-or-app>/<slug>/...
 ```
 
 It inspects:
@@ -61,7 +71,7 @@ It inspects:
 - Bash command strings from tool calls.
 - User shell commands from `user_bash`.
 - `git -C <path>` patterns.
-- Other shell tokens containing `runs/agents/worktrees/<slug>`.
+- Other shell tokens containing `runs/agents/worktrees/<slug>` or `runs/experiments/<product-or-app>/<slug>`.
 
 There is also a fallback that detects existing linked worktrees outside the convention by comparing:
 
@@ -90,7 +100,7 @@ git -C <worktree> status --porcelain --untracked-files=normal
 git -C <path> rev-parse ...
 ```
 
-Do not add commands that mutate git state.
+Do not add commands that mutate git state. Experiment detection should remain path-only and must not create, write, delete, or promote experiment artifacts.
 
 ## Development commands
 

@@ -1,7 +1,7 @@
 {
   "name": "pi-worktree-tui-status",
-  "version": "0.1.1",
-  "description": "TUI-only worktree status indicator for Pi; detects worktrees from agent tool paths without managing them",
+  "version": "0.2.0",
+  "description": "TUI-only worktree and experiment status indicator for Pi; detects agent tool paths without managing them",
   "author": "Arpagon",
   "license": "MIT",
   "type": "module",
@@ -19,6 +19,8 @@
     "pi-extension",
     "pi-coding-agent",
     "worktree",
+    "experiment",
+    "experiments",
     "tui",
     "status",
     "indicator",

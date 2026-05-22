@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import path from "node:path";
 import {
+  detectExperimentPath,
   detectWorktreePath,
   extractBashPathCandidates,
   extractToolPathCandidates,
@@ -36,6 +37,20 @@ test("detectWorktreePath ignores normal repo paths", () => {
   assert.equal(detectWorktreePath("src/file.ts", cwd), null);
 });
 
+test("detectExperimentPath finds experiment mode run folders", () => {
+  const detected = detectExperimentPath("runs/experiments/bistro-beacon/camera-spike/report.md", cwd, "test");
+  assert.deepEqual(detected, {
+    root: path.join(cwd, "runs", "experiments", "bistro-beacon", "camera-spike"),
+    product: "bistro-beacon",
+    slug: "camera-spike",
+    source: "test",
+  });
+});
+
+test("detectExperimentPath requires product and slug", () => {
+  assert.equal(detectExperimentPath("runs/experiments/bistro-beacon", cwd), null);
+});
+
 test("extractBashPathCandidates extracts git -C paths", () => {
   assert.deepEqual(
     extractBashPathCandidates("git -C runs/agents/worktrees/my-task status --short"),
@@ -54,6 +69,13 @@ test("extractBashPathCandidates extracts arbitrary worktree path tokens", () => 
   assert.deepEqual(
     extractBashPathCandidates("npm --prefix runs/agents/worktrees/my-task/app test"),
     ["runs/agents/worktrees/my-task/app"],
+  );
+});
+
+test("extractBashPathCandidates extracts arbitrary experiment path tokens", () => {
+  assert.deepEqual(
+    extractBashPathCandidates("python runs/experiments/bistro-beacon/camera-spike/scripts/run.py"),
+    ["runs/experiments/bistro-beacon/camera-spike/scripts/run.py"],
   );
 });
 
